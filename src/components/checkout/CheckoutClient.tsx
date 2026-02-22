@@ -129,9 +129,7 @@ export default function CheckoutClient({ initialAmount }: CheckoutClientProps) {
         return;
       }
 
-      router.push(
-        `/open/pay/success?invoiceId=${encodeURIComponent(invoiceId)}`
-      );
+      router.push(`/open/pay/${encodeURIComponent(invoiceId)}`);
     } catch (err: unknown) {
       setError(
         err instanceof Error
