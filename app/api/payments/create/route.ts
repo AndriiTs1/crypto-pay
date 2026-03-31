@@ -130,9 +130,8 @@ export async function POST(req: Request) {
     const fiatCur = normalizeCurrency3(body.currency) ?? "CHF";
     const cryptoCur = normalizeCryptoCurrency(body.asset) ?? "USDT";
     const net = normalizeNetworkChain(body.network) ?? "TRON";
-    const demoId = `demo_${Date.now()}_${Math.random()
-      .toString(36)
-      .slice(2, 8)}`;
+    const cryptoAmt = parseFloat((fiatAmt * 1.2493).toFixed(2));
+    const demoId = `demo_${fiatAmt}_${cryptoAmt}_${cryptoCur}_${net}_${Date.now()}`;
     return NextResponse.json(
       {
         ok: true,
@@ -142,7 +141,7 @@ export async function POST(req: Request) {
         paymentUrl: null,
         fiatAmount: fiatAmt,
         fiatCurrency: fiatCur,
-        cryptoAmount: parseFloat((fiatAmt * 1.2493).toFixed(2)),
+        cryptoAmount: cryptoAmt,
         cryptoCurrency: cryptoCur,
         network: net,
         walletAddress: "TGsaWkrCECZnaqtWPZFSUQzrHzKBhdFQxT",
