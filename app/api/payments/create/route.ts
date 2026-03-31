@@ -6,6 +6,8 @@ export const dynamic = "force-dynamic";
 
 const BUILD_STAMP = "create-route-v5-2026-01-11__HARDENED";
 
+const DEMO_MODE = process.env.DEMO_MODE === "true";
+
 const PSP_API_URL = (process.env.PSP_API_URL ?? "").replace(/\/+$/, "");
 const PSP_API_KEY = (process.env.PSP_API_KEY ?? "").trim();
 const PSP_MERCHANT_ID_RAW = (process.env.PSP_MERCHANT_ID ?? "").trim();
@@ -116,6 +118,39 @@ function extractPaymentUrl(data: JsonObject): string | null {
 }
 
 export async function POST(req: Request) {
+  // ── DEMO MODE ──
+  if (DEMO_MODE) {
+    let body: CreateBody = {};
+    try {
+      body = (await req.json().catch(() => ({}))) as CreateBody;
+    } catch {
+      body = {};
+    }
+    const fiatAmt = parseNumberLike(body.amount) ?? 1399;
+    const fiatCur = normalizeCurrency3(body.currency) ?? "CHF";
+    const cryptoCur = normalizeCryptoCurrency(body.asset) ?? "USDT";
+    const net = normalizeNetworkChain(body.network) ?? "TRON";
+    const demoId = `demo_${Date.now()}_${Math.random()
+      .toString(36)
+      .slice(2, 8)}`;
+    return NextResponse.json(
+      {
+        ok: true,
+        buildStamp: BUILD_STAMP,
+        invoiceId: demoId,
+        status: "waiting",
+        paymentUrl: null,
+        fiatAmount: fiatAmt,
+        fiatCurrency: fiatCur,
+        cryptoAmount: parseFloat((fiatAmt * 1.2493).toFixed(2)),
+        cryptoCurrency: cryptoCur,
+        network: net,
+        walletAddress: "TGsaWkrCECZnaqtWPZFSUQzrHzKBhdFQxT",
+      },
+      { status: 200 }
+    );
+  }
+  // ── END DEMO MODE ──
   if (!PSP_API_URL) {
     return NextResponse.json<ErrResponse>(
       {
@@ -168,10 +203,10 @@ export async function POST(req: Request) {
   const fiatCurrency = normalizeCurrency3(body.currency);
   const cryptoCurrency = normalizeCryptoCurrency(body.asset);
   const networkChain = normalizeNetworkChain(body.network);
-  const description =
-    typeof body.description === "string" && body.description.trim()
-      ? body.description.trim()
-      : null;
+  // const description =
+  //   typeof body.description === "string" && body.description.trim()
+  //     ? body.description.trim()
+  //     : null;
 
   if (!fiatAmount || fiatAmount <= 0) {
     return NextResponse.json<ErrResponse>(
@@ -245,14 +280,9 @@ export async function POST(req: Request) {
     fiatAmount,
     fiatCurrency,
     cryptoCurrency,
-    metadata: {
-      source: "crypto-pay",
-      buildStamp: BUILD_STAMP,
-    },
   };
 
   if (networkChain) payload.network = networkChain;
-  if (description) payload.description = description;
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12_000);
@@ -311,8 +341,15 @@ export async function POST(req: Request) {
       );
     }
 
-    const data = asObject(parsed);
-    const invoiceId = String(data.id ?? data.invoiceId ?? "").trim();
+    const parsedObj = asObject(parsed);
+
+    // PSP-core возвращает { success: true, data: {...} }
+    const invoiceData = asObject(parsedObj.data ?? {});
+
+    // Берём id прямо из invoiceData
+    const invoiceId = String(
+      invoiceData.id ?? invoiceData.invoiceId ?? ""
+    ).trim();
 
     if (!invoiceId) {
       return NextResponse.json<ErrResponse>(
@@ -321,20 +358,84 @@ export async function POST(req: Request) {
           buildStamp: BUILD_STAMP,
           error: "psp_error",
           message: "PSP response missing invoice id",
-          details: sliceDetails(data),
+          details: sliceDetails(invoiceData),
           pspApiUrl: PSP_API_URL,
         },
         { status: 502 }
       );
     }
 
-    const res: OkResponse = {
+    // Тип для демо-полей
+    type DemoInvoiceFields = {
+      fiatAmount?: number;
+      fiatCurrency?: string;
+      cryptoAmount?: number;
+      cryptoCurrency?: string;
+      network?: string;
+      walletAddress?: string;
+    };
+
+    // Берём только проверенные и существующие поля
+    const demoFields: DemoInvoiceFields = {
+      fiatAmount:
+        typeof invoiceData.fiatAmount === "number"
+          ? invoiceData.fiatAmount
+          : undefined,
+      fiatCurrency:
+        typeof invoiceData.fiatCurrency === "string"
+          ? invoiceData.fiatCurrency
+          : undefined,
+      cryptoAmount:
+        typeof invoiceData.cryptoAmount === "number"
+          ? invoiceData.cryptoAmount
+          : undefined,
+      cryptoCurrency:
+        typeof invoiceData.cryptoCurrency === "string"
+          ? invoiceData.cryptoCurrency
+          : undefined,
+      network:
+        typeof invoiceData.network === "string"
+          ? invoiceData.network
+          : undefined,
+      walletAddress:
+        typeof invoiceData.walletAddress === "string"
+          ? invoiceData.walletAddress
+          : undefined,
+    };
+
+    console.log("invoiceData keys:", Object.keys(invoiceData));
+    console.log("invoiceData content:", invoiceData);
+
+    function parseNumberLike(v: unknown): number | null {
+      if (typeof v === "number" && Number.isFinite(v)) return v;
+      if (typeof v === "string") {
+        const s = v.trim().replace(",", ".");
+        if (!s) return null;
+        const n = Number(s);
+        return Number.isFinite(n) ? n : null;
+      }
+      return null;
+    }
+
+    const fiatAmount = parseNumberLike(invoiceData.fiatAmount) ?? 0;
+    const cryptoAmount = parseNumberLike(invoiceData.cryptoAmount) ?? 0;
+
+    const res = {
       ok: true,
       buildStamp: BUILD_STAMP,
       invoiceId,
-      status: typeof data.status === "string" ? data.status : undefined,
-      paymentUrl: extractPaymentUrl(data),
-      backendData: IS_PROD ? undefined : data,
+      status:
+        typeof invoiceData.status === "string" ? invoiceData.status : "waiting",
+      paymentUrl: extractPaymentUrl(invoiceData),
+      backendData: IS_PROD ? undefined : invoiceData,
+
+      // ✅ динамические поля
+      fiatAmount: fiatAmount, // берем с фронта
+      fiatCurrency: fiatCurrency, // берем с фронта
+      cryptoAmount: invoiceData.cryptoAmount ?? 0, // берем из PSP
+      cryptoCurrency: cryptoCurrency,
+      network: networkChain ?? "",
+      walletAddress: invoiceData.walletAddress ?? "",
     };
 
     const out = NextResponse.json(res, { status: 200 });

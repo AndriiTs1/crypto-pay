@@ -68,14 +68,6 @@ export function CryptoPayHeader({ invoiceId }: CryptoPayHeaderProps) {
             {copied ? "Copied" : "Copy"}
           </button>
         </div>
-
-        {/* Trust explanation */}
-        <p className="text-xs text-slate-500 leading-relaxed max-w-sm mx-auto">
-          You are paying for your order from your personal account. This payment
-          will be automatically matched to your account and order using the
-          invoice reference above. The crypto transaction is securely processed
-          by a Swiss-licensed partner.
-        </p>
       </div>
     </header>
   );

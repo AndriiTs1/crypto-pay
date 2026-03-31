@@ -80,6 +80,8 @@ async function fetchInvoiceSnapshot(
   const data = (await res.json().catch(() => null)) as unknown;
   if (!isStatusApiOk(data)) return null;
 
+  console.log("📦 raw invoice from API:", data.invoice);
+
   return data.invoice ?? null;
 }
 
@@ -130,84 +132,61 @@ export default async function PaymentPage({ params, searchParams }: PageProps) {
   const inv = asObject(raw);
   const pay = asObject(inv.pay);
 
+  console.log("Raw invoice data:", inv);
+  console.log("Pay payload:", pay);
+
   const initialInvoice: InvoiceData = {
-    invoiceId: (strOrUndef(inv.id) ??
-      finalInvoiceId) as InvoiceData["invoiceId"],
+    invoiceId: strOrUndef(inv.id) || finalInvoiceId,
     status: (strOrUndef(inv.status) ?? "waiting") as InvoiceData["status"],
-    txStatus: normalizeTxStatus(inv.txStatus) as InvoiceData["txStatus"],
+    txStatus: normalizeTxStatus(inv.txStatus),
 
-    paymentUrl: (strOrUndef(inv.paymentUrl) ?? "") as InvoiceData["paymentUrl"],
-    merchantId: (strOrUndef(inv.merchantId) ?? "") as InvoiceData["merchantId"],
+    paymentUrl: strOrUndef(inv.paymentUrl) || "",
+    merchantId: strOrUndef(inv.merchantId) || "",
 
-    createdAt: (strOrUndef(inv.createdAt) ??
-      undefined) as InvoiceData["createdAt"],
-    expiresAt: (strOrUndef(inv.expiresAt) ??
-      undefined) as InvoiceData["expiresAt"],
+    createdAt: strOrUndef(inv.createdAt) || "",
+    expiresAt: strOrUndef(inv.expiresAt) || "",
 
-    fiatAmount: (numOrUndef(inv.fiatAmount) ??
-      undefined) as InvoiceData["fiatAmount"],
-    fiatCurrency: (strOrUndef(inv.fiatCurrency) ??
-      undefined) as InvoiceData["fiatCurrency"],
+    fiatAmount: (() => {
+      const n = numOrUndef(inv.fiatAmount);
+      return typeof n === "number" ? n : 0;
+    })(),
+    fiatCurrency: strOrUndef(inv.fiatCurrency) || "CHF",
 
-    // amount to pay comes from provider payload (string) — UI already handles string/number safely
-    cryptoAmount: (strOrUndef(pay.amount) ??
-      numOrUndef(inv.cryptoAmount)) as unknown as InvoiceData["cryptoAmount"],
-    cryptoCurrency: (strOrUndef(inv.cryptoCurrency) ??
-      strOrUndef(pay.currency) ??
-      undefined) as InvoiceData["cryptoCurrency"],
+    cryptoAmount: (() => {
+      const n = numOrUndef(pay.amount) ?? numOrUndef(inv.cryptoAmount);
+      return typeof n === "number" ? n : 0;
+    })(),
+    cryptoCurrency:
+      strOrUndef(inv.cryptoCurrency) ?? strOrUndef(pay.currency) ?? "USDT",
 
-    network: (strOrUndef(inv.network) ??
-      strOrUndef(pay.network) ??
-      undefined) as InvoiceData["network"],
+    network: strOrUndef(inv.network) ?? strOrUndef(pay.network) ?? "TRON",
 
-    grossAmount: (numOrUndef(inv.grossAmount) ??
-      undefined) as InvoiceData["grossAmount"],
-    feeAmount: (numOrUndef(inv.feeAmount) ??
-      undefined) as InvoiceData["feeAmount"],
-    netAmount: (numOrUndef(inv.netAmount) ??
-      undefined) as InvoiceData["netAmount"],
-    feeBps: (numOrUndef(inv.feeBps) ?? undefined) as InvoiceData["feeBps"],
-    feePayer: (strOrUndef(inv.feePayer) ??
-      undefined) as InvoiceData["feePayer"],
+    grossAmount: numOrUndef(inv.grossAmount) ?? 0,
+    feeAmount: numOrUndef(inv.feeAmount) ?? 0,
+    netAmount: numOrUndef(inv.netAmount) ?? 0,
+    feeBps: numOrUndef(inv.feeBps) ?? 0,
 
-    fxRate: (numOrUndef(inv.fxRate) ?? undefined) as InvoiceData["fxRate"],
-    fxPair: (strOrUndef(inv.fxPair) ?? undefined) as InvoiceData["fxPair"],
+    fxRate: numOrUndef(inv.fxRate) ?? 0,
+    fxPair: strOrUndef(inv.fxPair) || "",
 
-    txHash: (strOrUndef(inv.txHash) ?? undefined) as InvoiceData["txHash"],
+    txHash: strOrUndef(inv.txHash) || "",
+    walletAddress:
+      strOrUndef(pay.address) ?? strOrUndef(inv.walletAddress) ?? "",
 
-    walletAddress: (strOrUndef(pay.address) ??
-      strOrUndef(inv.walletAddress) ??
-      undefined) as InvoiceData["walletAddress"],
+    confirmations: numOrUndef(inv.confirmations) ?? 0,
+    requiredConfirmations: numOrUndef(inv.requiredConfirmations) ?? 0,
 
-    confirmations: (numOrUndef(inv.confirmations) ??
-      undefined) as InvoiceData["confirmations"],
-    requiredConfirmations: (numOrUndef(inv.requiredConfirmations) ??
-      undefined) as InvoiceData["requiredConfirmations"],
+    detectedAt: strOrUndef(inv.detectedAt) || "",
+    confirmedAt: strOrUndef(inv.confirmedAt) || "",
 
-    detectedAt: (strOrUndef(inv.detectedAt) ??
-      undefined) as InvoiceData["detectedAt"],
-    confirmedAt: (strOrUndef(inv.confirmedAt) ??
-      undefined) as InvoiceData["confirmedAt"],
+    riskScore: numOrUndef(inv.riskScore) ?? 0,
 
-    amlStatus: (strOrUndef(inv.amlStatus) ??
-      undefined) as InvoiceData["amlStatus"],
-    riskScore: (numOrUndef(inv.riskScore) ??
-      undefined) as InvoiceData["riskScore"],
-    assetStatus: (strOrUndef(inv.assetStatus) ??
-      undefined) as InvoiceData["assetStatus"],
-    assetRiskScore: (numOrUndef(inv.assetRiskScore) ??
-      undefined) as InvoiceData["assetRiskScore"],
+    assetRiskScore: numOrUndef(inv.assetRiskScore) ?? 0,
 
-    decisionStatus: (strOrUndef(inv.decisionStatus) ??
-      undefined) as InvoiceData["decisionStatus"],
-    decisionReasonCode: (strOrUndef(inv.decisionReasonCode) ??
-      undefined) as InvoiceData["decisionReasonCode"],
-    decisionReasonText: (strOrUndef(inv.decisionReasonText) ??
-      undefined) as InvoiceData["decisionReasonText"],
-    decidedAt: (strOrUndef(inv.decidedAt) ??
-      undefined) as InvoiceData["decidedAt"],
-    decidedBy: (strOrUndef(inv.decidedBy) ??
-      undefined) as InvoiceData["decidedBy"],
+    decisionReasonCode: strOrUndef(inv.decisionReasonCode) || "",
+    decisionReasonText: strOrUndef(inv.decisionReasonText) || "",
+    decidedAt: strOrUndef(inv.decidedAt) || "",
+    decidedBy: strOrUndef(inv.decidedBy) || "",
   };
 
   return <CryptoPayPaymentClient initialInvoice={initialInvoice} />;

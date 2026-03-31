@@ -1,4 +1,5 @@
 // src/components/demo/PaymentMethods.tsx
+"use client";
 
 type PaymentMethodsProps = {
   hasItems: boolean;
@@ -8,13 +9,14 @@ type PaymentMethodsProps = {
 export function PaymentMethods({ hasItems, cartTotal }: PaymentMethodsProps) {
   function handleCryptoClick() {
     if (!hasItems) return;
-    window.location.href = `/checkout?amount=${cartTotal.toFixed(2)}`;
+    try {
+      sessionStorage.setItem("cp_cart_amount", cartTotal.toFixed(2));
+      sessionStorage.setItem("cp_cart_currency", "CHF");
+    } catch {
+      // ignore
+    }
+    window.location.href = "/checkout";
   }
-
-  const infoHref =
-    cartTotal > 0
-      ? `/crypto-payment-info?amount=${cartTotal.toFixed(2)}`
-      : `/crypto-payment-info`;
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white shadow-sm p-4 space-y-3">
@@ -28,19 +30,7 @@ export function PaymentMethods({ hasItems, cartTotal }: PaymentMethodsProps) {
         </p>
       </div>
 
-      {/* 🔐 Info link (always visible, before any payment actions) */}
-      <a href={infoHref} className="crypto-info-link">
-        <div className="crypto-info-link-inner">
-          <span className="crypto-info-link-left">
-            <span className="crypto-info-link-icon">ⓘ</span>
-            <span>How crypto payments are verified &amp; protected</span>
-          </span>
-          <span className="crypto-info-link-arrow">→</span>
-        </div>
-      </a>
-
       <div className="space-y-2">
-        {/* Crypto Pay - active */}
         <button
           type="button"
           onClick={handleCryptoClick}
@@ -63,7 +53,7 @@ export function PaymentMethods({ hasItems, cartTotal }: PaymentMethodsProps) {
           </span>
           <span className="text-[10px]">{hasItems ? "→" : ""}</span>
         </button>
-        {/* Bank transfer - disabled */}
+
         <button
           type="button"
           disabled
@@ -77,7 +67,7 @@ export function PaymentMethods({ hasItems, cartTotal }: PaymentMethodsProps) {
           </span>
           <span className="text-[10px]">IBAN</span>
         </button>
-        {/* Card - disabled */}
+
         <button
           type="button"
           disabled

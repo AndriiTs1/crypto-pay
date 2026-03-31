@@ -3,11 +3,10 @@ import { NextResponse } from "next/server";
 import { getPspEnv } from "@/lib/pspEnv";
 
 export const revalidate = 0;
-
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const BUILD_STAMP = "status-route-v2-2026-01-11__PASS_THRU_STATUS";
+const BUILD_STAMP = "status-route-v3-2026-03-31__UNWRAP_DATA";
 
 type ErrResponse = {
   ok: false;
@@ -17,8 +16,6 @@ type ErrResponse = {
   details?: string;
   pspApiUrl?: string;
   backendStatus?: string;
-  sentMerchantIdLast4?: string;
-  sentApiKeyLast4?: string;
 };
 
 type StatusOkResponse = {
@@ -31,6 +28,44 @@ function sliceDetails(v: unknown): string | undefined {
   if (v === null || v === undefined) return undefined;
   const s = typeof v === "string" ? v : JSON.stringify(v);
   return s ? s.slice(0, 2000) : undefined;
+}
+
+function getDemoInvoice(invoiceId: string) {
+  const now = new Date();
+  const created = new Date(now.getTime() - 5 * 60 * 1000);
+  return {
+    id: invoiceId,
+    status: "confirmed",
+    txStatus: "confirmed",
+    createdAt: created.toISOString(),
+    expiresAt: new Date(created.getTime() + 30 * 60 * 1000).toISOString(),
+    fiatAmount: 1399.0,
+    fiatCurrency: "CHF",
+    cryptoAmount: 1748.75,
+    cryptoCurrency: "USDT",
+    network: "TRON",
+    walletAddress: "TGsaWkrCECZnaqtWPZFSUQzrHzKBhdFQxT",
+    txHash: "8f3a2b1c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5",
+    confirmations: 1,
+    requiredConfirmations: 1,
+    detectedAt: new Date(now.getTime() - 2 * 60 * 1000).toISOString(),
+    confirmedAt: new Date(now.getTime() - 1 * 60 * 1000).toISOString(),
+    fxRate: 1.2493,
+    fxPair: "USDT/CHF",
+    grossAmount: 1748.75,
+    feeAmount: 8.74,
+    netAmount: 1740.01,
+    feeBps: 50,
+    feePayer: "merchant",
+    amlStatus: "approved",
+    riskScore: 12,
+    decisionStatus: "approved",
+    decisionReasonCode: "LOW_RISK",
+    decisionReasonText: "Transaction passed all AML checks.",
+    decidedAt: new Date(now.getTime() - 45 * 1000).toISOString(),
+    decidedBy: "auto",
+    merchantId: "demo_merchant",
+  };
 }
 
 export async function GET(req: Request) {
@@ -49,7 +84,15 @@ export async function GET(req: Request) {
     );
   }
 
-  // Centralized env validation (single source of truth)
+  // ── DEMO MODE ──
+  if (invoiceId.startsWith("demo_")) {
+    return NextResponse.json<StatusOkResponse>(
+      { ok: true, buildStamp: BUILD_STAMP, invoice: getDemoInvoice(invoiceId) },
+      { status: 200 }
+    );
+  }
+  // ── END DEMO MODE ──
+
   let env: ReturnType<typeof getPspEnv>;
   try {
     env = getPspEnv();
@@ -72,7 +115,6 @@ export async function GET(req: Request) {
     const r = await fetch(url, {
       method: "GET",
       cache: "no-store",
-      next: { revalidate: 0 },
       headers: {
         Accept: "application/json",
         "x-merchant-id": env.merchantId,
@@ -86,69 +128,60 @@ export async function GET(req: Request) {
     let payload: unknown = rawText;
     if (contentType.includes("application/json")) {
       try {
-        payload = JSON.parse(rawText) as unknown;
+        payload = JSON.parse(rawText);
       } catch {
         payload = rawText;
       }
     }
 
     if (!r.ok) {
-      const status = r.status;
-
       return NextResponse.json<ErrResponse>(
         {
           ok: false,
           buildStamp: BUILD_STAMP,
           error: "psp_core_error",
-          message: `PSP-Core responded with ${status}`,
-          backendStatus: `HTTP ${status}`,
+          message: `PSP-Core responded with ${r.status}`,
+          backendStatus: `HTTP ${r.status}`,
           details: sliceDetails(payload),
           pspApiUrl: env.apiUrl,
-          sentMerchantIdLast4: env.merchantId ? env.merchantId.slice(-4) : "",
-          sentApiKeyLast4: env.apiKey ? env.apiKey.slice(-4) : "",
         },
-        { status }
+        { status: r.status }
       );
     }
 
-    // --- derived expiry (UI truth) ---
-    // PSP-Core может вернуть либо сам invoice, либо обёртку { invoice: ... }.
-    // Для UI всегда нормализуем к "чистому" invoice-объекту.
+    // ✅ Разворачиваем обёртку { success: true, data: {...} }
     let invoiceOut: unknown = payload;
 
     if (payload && typeof payload === "object" && !Array.isArray(payload)) {
       const root = payload as Record<string, unknown>;
-      const maybeInvoice = root.invoice;
 
-      const inv =
-        maybeInvoice &&
-        typeof maybeInvoice === "object" &&
-        !Array.isArray(maybeInvoice)
-          ? (maybeInvoice as Record<string, unknown>)
-          : root;
+      // PSP возвращает { success: true, data: { ...invoice } }
+      if (
+        root.data &&
+        typeof root.data === "object" &&
+        !Array.isArray(root.data)
+      ) {
+        invoiceOut = root.data;
+      } else if (root.invoice && typeof root.invoice === "object") {
+        invoiceOut = root.invoice;
+      } else {
+        invoiceOut = root;
+      }
+    }
 
-      invoiceOut = inv;
-
-      const status = typeof inv.status === "string" ? inv.status : null;
-      const expiresAt =
-        typeof inv.expiresAt === "string" ? inv.expiresAt : null;
-
-      if (status === "waiting" && expiresAt) {
-        const expMs = Date.parse(expiresAt);
+    // Проверяем expiry
+    if (invoiceOut && typeof invoiceOut === "object") {
+      const inv = invoiceOut as Record<string, unknown>;
+      if (inv.status === "waiting" && typeof inv.expiresAt === "string") {
+        const expMs = Date.parse(inv.expiresAt);
         if (Number.isFinite(expMs) && Date.now() > expMs) {
           invoiceOut = { ...inv, status: "expired" };
         }
       }
     }
 
-    // --- end derived expiry ---
-
     const out = NextResponse.json<StatusOkResponse>(
-      {
-        ok: true,
-        buildStamp: BUILD_STAMP,
-        invoice: invoiceOut,
-      },
+      { ok: true, buildStamp: BUILD_STAMP, invoice: invoiceOut },
       { status: 200 }
     );
     out.headers.set("Cache-Control", "no-store, max-age=0");
@@ -158,7 +191,6 @@ export async function GET(req: Request) {
       e instanceof Error
         ? `${e.name}: ${e.message}`.slice(0, 300)
         : String(e ?? "Unknown error").slice(0, 300);
-
     return NextResponse.json<ErrResponse>(
       {
         ok: false,
