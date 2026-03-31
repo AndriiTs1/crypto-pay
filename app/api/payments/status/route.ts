@@ -31,39 +31,63 @@ function sliceDetails(v: unknown): string | undefined {
 }
 
 function getDemoInvoice(invoiceId: string) {
-  const now = new Date();
-  const created = new Date(now.getTime() - 5 * 60 * 1000);
+  // demo_{fiatAmount}_{cryptoAmount}_{cryptoCurrency}_{network}_{timestamp}
+  const parts = invoiceId.split("_");
+  const fiatAmount = parseFloat(parts[1]) || 1399;
+  const cryptoAmount = parseFloat(parts[2]) || 1748.75;
+  const cryptoCurrency = parts[3] || "USDT";
+  const network = parts[4] || "TRON";
+  const createdTs = parseInt(parts[5]) || Date.now() - 60_000;
+
+  const CONFIRM_AFTER_MS = 15_000;
+  const ageMs = Date.now() - createdTs;
+  const isConfirmed = ageMs > CONFIRM_AFTER_MS;
+
+  const created = new Date(createdTs);
+  const detectedAt = isConfirmed
+    ? new Date(createdTs + CONFIRM_AFTER_MS - 3000).toISOString()
+    : null;
+  const confirmedAt = isConfirmed
+    ? new Date(createdTs + CONFIRM_AFTER_MS).toISOString()
+    : null;
+
   return {
     id: invoiceId,
-    status: "confirmed",
-    txStatus: "confirmed",
+    status: isConfirmed ? "confirmed" : "waiting",
+    txStatus: isConfirmed ? "confirmed" : "pending",
     createdAt: created.toISOString(),
-    expiresAt: new Date(created.getTime() + 30 * 60 * 1000).toISOString(),
-    fiatAmount: 1399.0,
+    expiresAt: new Date(createdTs + 30 * 60 * 1000).toISOString(),
+    fiatAmount,
     fiatCurrency: "CHF",
-    cryptoAmount: 1748.75,
-    cryptoCurrency: "USDT",
-    network: "TRON",
+    cryptoAmount,
+    cryptoCurrency,
+    network,
     walletAddress: "TGsaWkrCECZnaqtWPZFSUQzrHzKBhdFQxT",
-    txHash: "8f3a2b1c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5",
-    confirmations: 1,
+    txHash: isConfirmed
+      ? "8f3a2b1c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5"
+      : null,
+    confirmations: isConfirmed ? 1 : 0,
     requiredConfirmations: 1,
-    detectedAt: new Date(now.getTime() - 2 * 60 * 1000).toISOString(),
-    confirmedAt: new Date(now.getTime() - 1 * 60 * 1000).toISOString(),
+    detectedAt,
+    confirmedAt,
     fxRate: 1.2493,
-    fxPair: "USDT/CHF",
-    grossAmount: 1748.75,
-    feeAmount: 8.74,
-    netAmount: 1740.01,
+    fxPair: `${cryptoCurrency}/CHF`,
+    grossAmount: cryptoAmount,
+    feeAmount: parseFloat((cryptoAmount * 0.005).toFixed(2)),
+    netAmount: parseFloat((cryptoAmount * 0.995).toFixed(2)),
     feeBps: 50,
     feePayer: "merchant",
-    amlStatus: "approved",
-    riskScore: 12,
-    decisionStatus: "approved",
-    decisionReasonCode: "LOW_RISK",
-    decisionReasonText: "Transaction passed all AML checks.",
-    decidedAt: new Date(now.getTime() - 45 * 1000).toISOString(),
-    decidedBy: "auto",
+    amlStatus: isConfirmed ? "approved" : null,
+    riskScore: isConfirmed ? 12 : null,
+    decisionStatus: isConfirmed ? "approved" : null,
+    decisionReasonCode: isConfirmed ? "LOW_RISK" : null,
+    decisionReasonText: isConfirmed
+      ? "Transaction passed all AML checks."
+      : null,
+    decidedAt: isConfirmed
+      ? new Date(createdTs + CONFIRM_AFTER_MS + 5000).toISOString()
+      : null,
+    decidedBy: isConfirmed ? "auto" : null,
     merchantId: "demo_merchant",
   };
 }
